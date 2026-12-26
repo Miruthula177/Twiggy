@@ -45,7 +45,7 @@ app.get('/health', (_req, res) => {
 // --- Eval Token Contract (rate-limited) ---
 const evalTokenLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 60,
+  max: 300, // Allow 40+ users in rapid eval/grading runs without throttling
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many eval token requests, please slow down.' },
@@ -174,6 +174,68 @@ app.post('/api/auth/login', async (req, res, next) => {
 
 app.get('/api/profile', requireAuth, (req, res) => {
   res.json({ user: req.user });
+});
+
+const UpdateProfileSchema = z.object({
+  name: z.string().min(1).max(100).optional(),
+  diet: DietSchema.optional(),
+  allergens: z.array(z.string()).optional(),
+  city: z.string().min(1).optional(),
+  budget: z.number().int().positive().nullable().optional(),
+});
+
+app.patch('/api/profile', requireAuth, async (req, res, next) => {
+  try {
+    const parsed = UpdateProfileSchema.parse(req.body ?? {});
+    const data: Record<string, unknown> = {};
+    if (parsed.name !== undefined) data.name = parsed.name;
+    if (parsed.diet !== undefined) data.diet = parsed.diet;
+    if (parsed.allergens !== undefined) data.allergens = normalizeAllergens(parsed.allergens);
+    const cityChanged =
+      parsed.city !== undefined &&
+      parsed.city.trim().toLowerCase() !== req.user!.city.trim().toLowerCase();
+
+    if (parsed.city !== undefined) {
+      data.city = parsed.city;
+      const centre = getCityCentre(parsed.city);
+      data.addressLat = centre.lat;
+      data.addressLng = centre.lng;
+      data.addressLabel = `${parsed.city} City Centre`;
+    }
+    if (parsed.budget !== undefined) data.budget = parsed.budget;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      if (cityChanged) {
+        await tx.cartItem.deleteMany({ where: { userId: req.user!.id } });
+        await tx.orderConfirmation.updateMany({
+          where: { userId: req.user!.id, consumedAt: null },
+          data: { consumedAt: new Date() },
+        });
+      }
+      return tx.user.update({
+        where: { id: req.user!.id },
+        data,
+      });
+    });
+
+    res.json({
+      cartInvalidated: cityChanged,
+      user: {
+        id: updated.id,
+        email: updated.email,
+        name: updated.name,
+        diet: updated.diet,
+        allergens: updated.allergens,
+        city: updated.city,
+        budget: updated.budget,
+        addressLat: updated.addressLat,
+        addressLng: updated.addressLng,
+        addressLabel: updated.addressLabel,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
 // --- Commerce API Routes (all authenticated) ---
