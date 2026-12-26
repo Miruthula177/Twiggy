@@ -74,8 +74,20 @@ async function run() {
         throw new Error(`POST /api/chat failed: ${chatRes.status} ${body.slice(0, 120)}`);
       }
 
-      // Count tool calls from data stream lines (rough metric for Vercel AI SDK data stream)
+      // Detect Vercel AI SDK data-stream error frames (lines starting with "3:")
+      const errorLine = body
+        .split(/\r?\n/)
+        .find((line) => line.startsWith('3:'));
+      if (errorLine) {
+        throw new Error(`LLM stream error: ${errorLine.slice(2, 200)}`);
+      }
+
+      // Count tool calls from data stream lines (Vercel AI SDK data stream)
       const toolCalls = (body.match(/"toolCallId"/g) ?? []).length;
+      const hasAssistantText = body.split(/\r?\n/).some((line) => line.startsWith('0:'));
+      if (!hasAssistantText && toolCalls === 0) {
+        throw new Error(`Empty LLM response stream: ${body.slice(0, 120)}`);
+      }
 
       results.push({
         id: intent.id,
