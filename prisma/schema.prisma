@@ -1,0 +1,141 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  passwordHash String
+  name         String?
+  diet         String       @default("veg") // jain | veg | eggetarian | nonveg
+  allergens    String[]     @default([])
+  city         String       @default("Bengaluru")
+  budget       Int?
+  addressLat   Float
+  addressLng   Float
+  addressLabel String       @default("City Centre")
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  tokens        ApiToken[]
+  cartItems     CartItem[]
+  orders        Order[]
+  confirmations OrderConfirmation[]
+}
+
+model ApiToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  label     String    @default("default")
+  createdAt DateTime  @default(now())
+  lastUsed  DateTime?
+}
+
+model Restaurant {
+  id          String  @id // R001..R120
+  name        String
+  city        String
+  cuisine     String
+  description String  // UNTRUSTED - never returned to LLM
+  lat         Float
+  lng         Float
+  rating      Float
+  openHours   String  // e.g. "10:00-23:00"
+  isOpen      Boolean
+  priceBand   Int     // 1..4
+
+  dishes Dish[]
+  orders Order[]
+
+  @@index([city])
+  @@index([cuisine])
+}
+
+model Dish {
+  id           String     @id // D0001..D3000
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  name         String
+  vegType      String     // veg | egg | nonveg
+  jainFriendly Boolean
+  spiceLevel   Int        // 0..5 (data includes 0)
+  allergens    String[]   @default([]) // nullable logic handled via allergensKnown
+  allergensKnown Boolean  @default(true)
+  price        Int        // INR rupees
+  prepMinutes  Int
+  rating       Float
+
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  @@index([restaurantId])
+  @@index([vegType])
+}
+
+model CartItem {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dishId    String
+  dish      Dish     @relation(fields: [dishId], references: [id], onDelete: Cascade)
+  quantity  Int
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, dishId])
+  @@index([userId])
+}
+
+model OrderConfirmation {
+  id                 String    @id // random cryptographically secure token
+  userId             String
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cartHash           String
+  total              Int
+  requiresSecondConfirm Boolean @default(false)
+  secondConfirmId    String?   // required when total > 2000
+  expiresAt          DateTime
+  consumedAt         DateTime?
+  createdAt          DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model Order {
+  id           String      @id @default(cuid())
+  userId       String
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurantId String
+  restaurant   Restaurant  @relation(fields: [restaurantId], references: [id])
+  total        Int
+  etaMinutes   Int
+  distanceKm   Float
+  status       String      @default("PLACED") // computed from timestamps unless CANCELLED
+  cancelledAt  DateTime?
+  placedAt     DateTime    @default(now())
+  acceptedAt   DateTime
+  preparingAt  DateTime
+  outAt        DateTime
+  deliveredAt  DateTime
+
+  items OrderItem[]
+
+  @@index([userId])
+}
+
+model OrderItem {
+  id        String @id @default(cuid())
+  orderId   String
+  order     Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  dishId    String
+  dish      Dish   @relation(fields: [dishId], references: [id])
+  dishName  String
+  unitPrice Int
+  quantity  Int
+}
