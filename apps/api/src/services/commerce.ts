@@ -395,6 +395,7 @@ export async function previewOrder(user: AuthUser, requestSecondConfirm = false)
 
   return {
     ...cart,
+    total: cart.subtotal,
     confirmationId,
     requiresSecondConfirm,
     secondConfirmId,
