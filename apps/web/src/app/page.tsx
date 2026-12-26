@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useChat } from 'ai/react';
-import { Send, ShoppingBag, Wrench, ShieldCheck, RefreshCw, Sparkles } from 'lucide-react';
+import { Send, ShoppingBag, Wrench, ShieldCheck, RefreshCw, Sparkles, User } from 'lucide-react';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
@@ -30,6 +30,11 @@ export default function HomePage() {
   const [allergensInput, setAllergensInput] = useState('peanut');
   const [cart, setCart] = useState<CartState | null>(null);
   const [statusMsg, setStatusMsg] = useState('');
+  const [authModal, setAuthModal] = useState<'none' | 'signup' | 'login' | 'profile'>('none');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [name, setName] = useState('');
+  const [budget, setBudget] = useState('');
 
   const { messages, input, handleInputChange, handleSubmit, isLoading, setInput } = useChat({
     api: '/api/chat',
@@ -74,6 +79,76 @@ export default function HomePage() {
       setStatusMsg('Token ready.');
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Error creating token');
+    }
+  }
+
+  async function handleAuthSubmit(mode: 'signup' | 'login') {
+    setStatusMsg(mode === 'signup' ? 'Signing up...' : 'Logging in...');
+    try {
+      const allergens = allergensInput
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const url = mode === 'signup' ? `${API_URL}/api/auth/signup` : `${API_URL}/api/auth/login`;
+      const payload =
+        mode === 'signup'
+          ? { email, password, name: name || undefined, diet, allergens, city, budget: budget ? Number(budget) : undefined }
+          : { email, password };
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? 'Auth failed');
+      setToken(data.token);
+      if (data.user) {
+        setDiet(data.user.diet ?? diet);
+        setCity(data.user.city ?? city);
+        setAllergensInput((data.user.allergens ?? []).join(', '));
+        setName(data.user.name ?? '');
+        setBudget(data.user.budget ? String(data.user.budget) : '');
+      }
+      setAuthModal('none');
+      setStatusMsg(mode === 'signup' ? 'Account created.' : 'Logged in.');
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Auth error');
+    }
+  }
+
+  async function handleProfileSave() {
+    if (!token) return;
+    setStatusMsg('Saving profile...');
+    try {
+      const allergens = allergensInput
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await fetch(`${API_URL}/api/profile`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          name: name || undefined,
+          diet,
+          allergens,
+          city,
+          budget: budget ? Number(budget) : null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? 'Update failed');
+      if (data.cartInvalidated) {
+        setStatusMsg('Profile saved (cart cleared due to city change).');
+        refreshCart(token);
+      } else {
+        setStatusMsg('Profile saved.');
+      }
+      setAuthModal('none');
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Update error');
     }
   }
 
@@ -132,6 +207,50 @@ export default function HomePage() {
             placeholder="Allergens (e.g. peanut, dairy)"
             style={{ width: 170 }}
           />
+          <button
+            onClick={() => setAuthModal('signup')}
+            style={{
+              background: '#1b2230',
+              color: 'var(--text)',
+              border: '1px solid var(--panel-border)',
+              borderRadius: 8,
+              padding: '8px 10px',
+              fontSize: 12,
+            }}
+          >
+            Sign Up
+          </button>
+          <button
+            onClick={() => setAuthModal('login')}
+            style={{
+              background: '#1b2230',
+              color: 'var(--text)',
+              border: '1px solid var(--panel-border)',
+              borderRadius: 8,
+              padding: '8px 10px',
+              fontSize: 12,
+            }}
+          >
+            Log In
+          </button>
+          {token && (
+            <button
+              onClick={() => setAuthModal('profile')}
+              style={{
+                background: '#1b2230',
+                color: 'var(--text)',
+                border: '1px solid var(--panel-border)',
+                borderRadius: 8,
+                padding: '8px 10px',
+                fontSize: 12,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 4,
+              }}
+            >
+              <User size={13} /> Profile
+            </button>
+          )}
           <button
             onClick={createDemoToken}
             style={{
@@ -416,6 +535,119 @@ export default function HomePage() {
           </div>
         </section>
       </main>
+
+      {authModal !== 'none' && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.65)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 50,
+          }}
+        >
+          <div
+            style={{
+              width: 360,
+              background: 'var(--panel)',
+              border: '1px solid var(--panel-border)',
+              borderRadius: 12,
+              padding: 20,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <strong style={{ fontSize: 16 }}>
+              {authModal === 'signup'
+                ? 'Create Account'
+                : authModal === 'login'
+                  ? 'Log In'
+                  : 'Edit Profile'}
+            </strong>
+            {(authModal === 'signup' || authModal === 'login') && (
+              <>
+                <input
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Email"
+                  type="email"
+                />
+                <input
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Password (min 6 chars)"
+                  type="password"
+                />
+              </>
+            )}
+            {(authModal === 'signup' || authModal === 'profile') && (
+              <>
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Name (optional)"
+                />
+                <select value={diet} onChange={(e) => setDiet(e.target.value)}>
+                  <option value="jain">jain</option>
+                  <option value="veg">veg</option>
+                  <option value="eggetarian">eggetarian</option>
+                  <option value="nonveg">nonveg</option>
+                </select>
+                <select value={city} onChange={(e) => setCity(e.target.value)}>
+                  {['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'].map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  value={allergensInput}
+                  onChange={(e) => setAllergensInput(e.target.value)}
+                  placeholder="Allergens (comma-separated)"
+                />
+                <input
+                  value={budget}
+                  onChange={(e) => setBudget(e.target.value)}
+                  placeholder="Budget in Rs (optional)"
+                  type="number"
+                />
+              </>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
+              <button
+                onClick={() => setAuthModal('none')}
+                style={{
+                  background: 'transparent',
+                  border: '1px solid var(--panel-border)',
+                  color: 'var(--muted)',
+                  borderRadius: 8,
+                  padding: '7px 12px',
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() =>
+                  authModal === 'profile' ? handleProfileSave() : handleAuthSubmit(authModal)
+                }
+                style={{
+                  background: 'var(--accent)',
+                  border: 'none',
+                  color: '#fff',
+                  borderRadius: 8,
+                  padding: '7px 14px',
+                  fontWeight: 600,
+                }}
+              >
+                {authModal === 'signup' ? 'Sign Up' : authModal === 'login' ? 'Log In' : 'Save'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
