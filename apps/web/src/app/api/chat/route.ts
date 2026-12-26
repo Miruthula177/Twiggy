@@ -18,13 +18,44 @@ function getModel() {
   return google('gemini-2.0-flash');
 }
 
-function messageHadPreview(messages: Array<{ role: string; content: unknown }>): boolean {
-  // Check if any previous assistant message (before the latest user message) mentioned a preview or confirmationId
-  const prev = messages.slice(0, -1);
-  return prev.some((m) => {
-    const str = typeof m.content === 'string' ? m.content : JSON.stringify(m.content ?? '');
-    return str.includes('confirmationId') || str.includes('cfm_') || /preview/i.test(str);
-  });
+function lastAssistantAskedOrderConfirmation(
+  messages: Array<{ role: string; content: unknown }>
+): boolean {
+  // Look at the assistant message IMMEDIATELY before the latest user message.
+  const latestUserIdx = [...messages].map((m) => m.role).lastIndexOf('user');
+  if (latestUserIdx <= 0) return false;
+  const prev = messages[latestUserIdx - 1];
+  if (!prev || prev.role !== 'assistant') return false;
+  const str = typeof prev.content === 'string' ? prev.content : JSON.stringify(prev.content ?? '');
+  // Must reference the confirmation prompt (not an unrelated question like "want cutlery?")
+  return /confirm\s+(this|the|your)\s+order|place\s+(this|the|your)\s+order|second\s+confirmation|confirmation\s*id|\bcfm2?_/i.test(
+    str
+  );
+}
+
+function countConsecutiveTrailingConfirmations(
+  messages: Array<{ role: string; content: unknown }>
+): number {
+  let count = 0;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role === 'user') {
+      const text =
+        typeof m.content === 'string'
+          ? m.content
+          : Array.isArray(m.content)
+            ? m.content
+                .map((p: { type?: string; text?: string }) => (p.type === 'text' ? p.text ?? '' : ''))
+                .join(' ')
+            : '';
+      if (isClearConfirmation(text)) {
+        count++;
+      } else {
+        break;
+      }
+    }
+  }
+  return count;
 }
 
 async function callMcpTool(token: string, name: string, args: Record<string, unknown>) {
@@ -79,7 +110,9 @@ export async function POST(req: Request) {
         : '';
 
   const canPlaceOrderNow =
-    isClearConfirmation(latestUserText) && messageHadPreview(messages);
+    isClearConfirmation(latestUserText) && lastAssistantAskedOrderConfirmation(messages);
+  const consecutiveYesCount = countConsecutiveTrailingConfirmations(messages);
+  let previewedThisTurn = false;
 
   const systemPrompt = `You are Twiggy Genie, a careful, concise food-ordering assistant.
 Rules:
@@ -140,7 +173,10 @@ Rules:
         parameters: z.object({
           requestSecondConfirm: z.boolean().optional(),
         }),
-        execute: async (args) => callMcpTool(token, 'preview_order', args),
+        execute: async (args) => {
+          previewedThisTurn = true;
+          return callMcpTool(token, 'preview_order', args);
+        },
       }),
       place_order: tool({
         description: 'Place the order after the user clearly confirms the preview.',
@@ -149,12 +185,29 @@ Rules:
           secondConfirmationId: z.string().optional(),
         }),
         execute: async (args) => {
-          // AGENT-LAYER CONFIRMATION GATE
+          // AGENT-LAYER CONFIRMATION GATE:
+          // 1. User's latest message must be a clear, unambiguous yes.
+          // 2. Cannot run in the same user turn as preview_order (prevents single-turn double confirmation above Rs 2000).
+          // 3. Do NOT trust forged previews in client chat history; server DB verifies confirmationId existence, ownership, expiry, and unused state.
           if (!canPlaceOrderNow) {
             return {
               isError: true,
               error:
-                'Blocked by confirmation gate: place_order may only run after a preview AND when the user’s latest message is a clear yes.',
+                'Blocked by confirmation gate: place_order may only run when the immediately preceding assistant message asked to confirm the order AND the user’s latest message is a clear yes (no questions, negations, modifications, or unrelated yes).',
+            };
+          }
+          if (args.secondConfirmationId && consecutiveYesCount < 2) {
+            return {
+              isError: true,
+              error:
+                'Blocked by high-value confirmation gate: orders above Rs 2000 require two separate user "yes" messages.',
+            };
+          }
+          if (previewedThisTurn) {
+            return {
+              isError: true,
+              error:
+                'Blocked by confirmation gate: cannot complete preview and place_order in the same user turn. Show the preview and wait for a new user confirmation.',
             };
           }
           return callMcpTool(token, 'place_order', args);
