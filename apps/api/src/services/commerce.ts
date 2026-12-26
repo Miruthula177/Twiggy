@@ -8,6 +8,7 @@ import {
   buildOrderTimestamps,
   computeOrderStatus,
   canCancelStatus,
+  isRestaurantOpenNow,
 } from '@twiggy/shared';
 
 export class CommerceError extends Error {
@@ -100,7 +101,7 @@ export async function searchRestaurants(user: AuthUser, params: SearchRestaurant
       cuisine: r.cuisine,
       rating: r.rating,
       openHours: r.openHours,
-      isOpen: r.isOpen,
+      isOpen: isRestaurantOpenNow(r.isOpen, r.openHours),
       priceBand: r.priceBand,
       distanceKm,
       estimatedTravelMinutes: Math.ceil((distanceKm / 20) * 60),
@@ -294,14 +295,14 @@ export async function addToCart(user: AuthUser, dishId: string, quantity: number
     where: { id: dishId },
     include: {
       restaurant: {
-        select: { id: true, name: true, isOpen: true },
+        select: { id: true, name: true, isOpen: true, openHours: true },
       },
     },
   });
   if (!dish) {
     throw new CommerceError(`Dish ${dishId} not found.`, 404, 'NOT_FOUND');
   }
-  if (!dish.restaurant.isOpen) {
+  if (!isRestaurantOpenNow(dish.restaurant.isOpen, dish.restaurant.openHours)) {
     throw new CommerceError(
       `Restaurant "${dish.restaurant.name}" is currently closed and cannot accept orders.`,
       409,
@@ -352,7 +353,7 @@ export async function previewOrder(user: AuthUser, requestSecondConfirm = false)
   if (cart.items.length === 0 || !cart.restaurant) {
     throw new CommerceError('Your cart is empty.', 400, 'EMPTY_CART');
   }
-  if (!cart.restaurant.isOpen) {
+  if (!isRestaurantOpenNow(cart.restaurant.isOpen, cart.restaurant.openHours)) {
     throw new CommerceError(
       `Restaurant "${cart.restaurant.name}" is currently closed.`,
       409,
@@ -449,7 +450,7 @@ export async function placeOrder(
     }
 
     const restaurant = cartItems[0].dish.restaurant;
-    if (!restaurant.isOpen) {
+    if (!isRestaurantOpenNow(restaurant.isOpen, restaurant.openHours)) {
       throw new CommerceError(
         `Restaurant "${restaurant.name}" is currently closed.`,
         409,
