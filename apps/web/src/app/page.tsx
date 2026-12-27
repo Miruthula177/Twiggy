@@ -36,6 +36,8 @@ export default function HomePage() {
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [budget, setBudget] = useState('');
+  const [modalError, setModalError] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
 
   const [input, setInput] = useState('');
 
@@ -94,6 +96,8 @@ export default function HomePage() {
   }
 
   async function handleAuthSubmit(mode: 'signup' | 'login') {
+    setModalError('');
+    setAuthBusy(true);
     setStatusMsg(mode === 'signup' ? 'Signing up...' : 'Logging in...');
     try {
       const allergens = allergensInput
@@ -123,7 +127,11 @@ export default function HomePage() {
       setAuthModal('none');
       setStatusMsg(mode === 'signup' ? 'Account created.' : 'Logged in.');
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : 'Auth error');
+      const msg = err instanceof Error ? err.message : 'Auth error';
+      setModalError(msg);
+      setStatusMsg(msg);
+    } finally {
+      setAuthBusy(false);
     }
   }
 
@@ -647,9 +655,26 @@ export default function HomePage() {
                 />
               </>
             )}
+            {modalError && (
+              <div
+                style={{
+                  color: 'var(--danger)',
+                  background: 'rgba(239, 68, 68, 0.12)',
+                  border: '1px solid rgba(239, 68, 68, 0.35)',
+                  borderRadius: 8,
+                  padding: '8px 10px',
+                  fontSize: 12,
+                }}
+              >
+                {modalError}
+              </div>
+            )}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
               <button
-                onClick={() => setAuthModal('none')}
+                onClick={() => {
+                  setModalError('');
+                  setAuthModal('none');
+                }}
                 style={{
                   background: 'transparent',
                   border: '1px solid var(--panel-border)',
@@ -661,6 +686,7 @@ export default function HomePage() {
                 Cancel
               </button>
               <button
+                disabled={authBusy}
                 onClick={() =>
                   authModal === 'profile' ? handleProfileSave() : handleAuthSubmit(authModal)
                 }
@@ -671,9 +697,16 @@ export default function HomePage() {
                   borderRadius: 8,
                   padding: '7px 14px',
                   fontWeight: 600,
+                  opacity: authBusy ? 0.7 : 1,
                 }}
               >
-                {authModal === 'signup' ? 'Sign Up' : authModal === 'login' ? 'Log In' : 'Save'}
+                {authBusy
+                  ? 'Please wait...'
+                  : authModal === 'signup'
+                    ? 'Sign Up'
+                    : authModal === 'login'
+                      ? 'Log In'
+                      : 'Save'}
               </button>
             </div>
           </div>

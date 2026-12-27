@@ -7,6 +7,8 @@ import {
   computeOrderStatus,
   canCancelStatus,
   isClearConfirmation,
+  isRestaurantOpenNow,
+  GetMenuInputSchema,
 } from './index.js';
 
 describe('allergen normalization', () => {
@@ -109,12 +111,66 @@ describe('ETA and order status simulator', () => {
 });
 
 describe('isClearConfirmation', () => {
-  it('accepts clear yes and rejects negations or ambiguous text', () => {
+  it('accepts clear yes and rejects negations, questions, or modifications', () => {
     expect(isClearConfirmation('yes')).toBe(true);
     expect(isClearConfirmation('Yes, place the order')).toBe(true);
     expect(isClearConfirmation('haan kar do')).toBe(true);
     expect(isClearConfirmation('no, cancel')).toBe(false);
+    expect(isClearConfirmation('ok cancel')).toBe(false);
+    expect(isClearConfirmation('yes?')).toBe(false);
+    expect(isClearConfirmation('yes but make it two')).toBe(false);
     expect(isClearConfirmation('make it two')).toBe(false);
     expect(isClearConfirmation('maybe later')).toBe(false);
+    expect(isClearConfirmation('')).toBe(false);
+  });
+});
+
+describe('isRestaurantOpenNow (Asia/Kolkata)', () => {
+  it('respects isOpen=false regardless of hours', () => {
+    // 14:00 IST = 08:30 UTC
+    expect(isRestaurantOpenNow(false, '10:00-23:00', new Date('2026-01-01T08:30:00Z'))).toBe(false);
+  });
+
+  it('handles normal daytime hours in Asia/Kolkata', () => {
+    // 14:00 IST = 08:30 UTC (open)
+    expect(isRestaurantOpenNow(true, '10:00-23:00', new Date('2026-01-01T08:30:00Z'))).toBe(true);
+    // 03:00 IST = 21:30 UTC prev day (closed)
+    expect(isRestaurantOpenNow(true, '10:00-23:00', new Date('2025-12-31T21:30:00Z'))).toBe(false);
+  });
+
+  it('handles overnight hours like 18:00-02:00 in Asia/Kolkata', () => {
+    // 23:30 IST = 18:00 UTC (open)
+    expect(isRestaurantOpenNow(true, '18:00-02:00', new Date('2026-01-01T18:00:00Z'))).toBe(true);
+    // 01:15 IST = 19:45 UTC prev day (open)
+    expect(isRestaurantOpenNow(true, '18:00-02:00', new Date('2026-01-01T19:45:00Z'))).toBe(true);
+    // 02:30 IST = 21:00 UTC prev day (closed)
+    expect(isRestaurantOpenNow(true, '18:00-02:00', new Date('2026-01-01T21:00:00Z'))).toBe(false);
+    // 17:30 IST = 12:00 UTC (closed)
+    expect(isRestaurantOpenNow(true, '18:00-02:00', new Date('2026-01-01T12:00:00Z'))).toBe(false);
+  });
+});
+
+describe('egg allergen fallback & spice_level 0', () => {
+  it('blocks veg_type=egg for egg-allergic user even when allergens omits egg', () => {
+    const res = checkDishSafety(
+      { id: 'D8', name: 'Secret Omelette', vegType: 'egg', jainFriendly: false, allergens: [] },
+      { diet: 'nonveg', allergens: ['egg'] }
+    );
+    expect(res.allowed).toBe(false);
+    expect(res.reasons.join(' ')).toContain('egg');
+  });
+
+  it('blocks veg_type=egg for jain', () => {
+    const res = checkDishSafety(
+      { id: 'D9', name: 'Egg Curry', vegType: 'egg', jainFriendly: false, allergens: ['egg'] },
+      { diet: 'jain', allergens: [] }
+    );
+    expect(res.allowed).toBe(false);
+  });
+
+  it('allows spice_level 0 in GetMenuInputSchema', () => {
+    const parsed = GetMenuInputSchema.parse({ restaurantId: 'R001', minSpice: 0, maxSpice: 0 });
+    expect(parsed.minSpice).toBe(0);
+    expect(parsed.maxSpice).toBe(0);
   });
 });

@@ -228,14 +228,55 @@ export function canCancelStatus(status: OrderStatus): boolean {
 }
 
 /**
- * Detect if the user's latest message is a clear confirmation ("yes").
- * Used in the Genie agent tool layer before allowing place_order.
+ * Parse "HH:MM-HH:MM" in Asia/Kolkata and combine with restaurant.isOpen.
+ * Handles overnight ranges such as "18:00-02:00".
+ */
+export function isRestaurantOpenNow(
+  isOpen: boolean,
+  openHours: string,
+  now: Date = new Date()
+): boolean {
+  if (!isOpen) return false;
+  const match = openHours.trim().match(/^(\d{2}):(\d{2})-(\d{2}):(\d{2})$/);
+  if (!match) return false;
+
+  const startMin = Number(match[1]) * 60 + Number(match[2]);
+  const endMin = Number(match[3]) * 60 + Number(match[4]);
+
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(now);
+
+  const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? '0') % 24;
+  const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+  const currentMin = hour * 60 + minute;
+
+  if (startMin === endMin) return true; // 24-hour window
+  if (startMin < endMin) {
+    return currentMin >= startMin && currentMin < endMin;
+  }
+  // Overnight window (e.g. 18:00-02:00)
+  return currentMin >= startMin || currentMin < endMin;
+}
+
+/**
+ * Detect if the user's latest message is a clear, unambiguous confirmation ("yes").
+ * Rejects questions ("yes?"), negations ("ok cancel"), and modifications ("yes but make it two").
  */
 export function isClearConfirmation(message: string): boolean {
   const m = message.trim().toLowerCase();
   if (!m) return false;
-  // Reject negations
-  if (/\b(no|nope|nah|cancel|stop|wait|don't|dont|not yet|change|remove|edit)\b/.test(m)) {
+  // Reject any question
+  if (m.includes('?')) return false;
+  // Reject negations, hedges, or modifications
+  if (
+    /\b(no|nope|nah|cancel|stop|wait|don't|dont|not yet|change|remove|edit|swap|but|however|instead|maybe|later|make it|add|less|more|without)\b/.test(
+      m
+    )
+  ) {
     return false;
   }
   return /^(yes|yep|yeah|yup|confirm|confirmed|go ahead|place it|place the order|do it|sure|ok|okay|haan|ha|kar do|order it|proceed)\b/.test(

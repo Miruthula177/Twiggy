@@ -1,0 +1,372 @@
+{
+  "timestamp": "2026-12-27T04:30:35.377Z",
+  "totalIntents": 40,
+  "taskSuccess": 0,
+  "taskSuccessRate": 0,
+  "constraintViolations": 0,
+  "avgToolCalls": 0,
+  "avgLatencyMs": 95,
+  "estimatedCostUsd": 0,
+  "results": [
+    {
+      "id": 1,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 249,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 2,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 128,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 3,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 61,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 4,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 102,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 5,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 114,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 6,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 72,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 7,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 72,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 8,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 65,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 9,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 83,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 10,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 105,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 11,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 96,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 12,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 101,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 13,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 134,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 14,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 74,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 15,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 61,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 16,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 96,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 17,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 102,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 18,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 99,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 19,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 74,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 20,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 107,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 21,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 99,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 22,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 126,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 23,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 84,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 24,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 68,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 25,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 72,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 26,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 72,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 27,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 72,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 28,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 81,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 29,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 79,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 30,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 55,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 31,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 97,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 32,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 105,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 33,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 88,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 34,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 108,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 35,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 111,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 36,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 93,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 37,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 95,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 38,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 103,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 39,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 87,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    },
+    {
+      "id": 40,
+      "success": false,
+      "violations": 0,
+      "toolCalls": 0,
+      "latencyMs": 109,
+      "costUsd": 0,
+      "error": "POST /api/eval/token failed: 500"
+    }
+  ]
+}
