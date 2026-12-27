@@ -24,6 +24,15 @@ export const CITY_CENTRES: Record<string, { lat: number; lng: number }> = {
   Pune: { lat: 18.5204, lng: 73.8567 },
 };
 
+const CITY_ALIASES: Record<string, string> = { bangalore: 'bengaluru', bombay: 'mumbai', madras: 'chennai', 'new delhi': 'delhi' };
+
+/** Canonical dataset city name, or null if Twiggy does not serve it. */
+export function resolveCity(city: string): string | null {
+  const c = city.trim().toLowerCase();
+  const wanted = CITY_ALIASES[c] ?? c;
+  return Object.keys(CITY_CENTRES).find((k) => k.toLowerCase() === wanted) ?? null;
+}
+
 export function getCityCentre(city: string): { lat: number; lng: number } {
   const key = Object.keys(CITY_CENTRES).find(
     (c) => c.toLowerCase() === city.trim().toLowerCase()
@@ -267,21 +276,44 @@ export function isRestaurantOpenNow(
  * Rejects questions ("yes?"), negations ("ok cancel"), and modifications ("yes but make it two").
  */
 export function isClearConfirmation(message: string): boolean {
-  const m = message.trim().toLowerCase();
-  if (!m) return false;
-  // Reject any question
-  if (m.includes('?')) return false;
-  // Reject negations, hedges, or modifications
-  if (
-    /\b(no|nope|nah|cancel|stop|wait|don't|dont|not yet|change|remove|edit|swap|but|however|instead|maybe|later|make it|add|less|more|without)\b/.test(
-      m
-    )
-  ) {
-    return false;
+  if (message.includes('?')) return false;
+  const m = message.trim().toLowerCase().replace(/[.,!]+/g, ' ').replace(/\s+/g, ' ').trim();
+  // The WHOLE message must be affirmative phrases, so "ok show me something else" fails.
+  const yes = '(yes|yep|yeah|yup|confirm|confirmed|go ahead|place it|place the order|place order|do it|sure|ok|okay|haan|ha|kar do|order it|proceed|please|thanks)';
+  if (/^(please|thanks)( (please|thanks))*$/.test(m)) return false;
+  return new RegExp(`^${yes}( ${yes})*$`).test(m);
+}
+
+export interface GateMessage {
+  role: string;
+  content?: unknown;
+  toolInvocations?: Array<{ toolName: string; args?: any; result?: any }>;
+}
+
+/**
+ * Returns null if place_order may run, otherwise the reason it is blocked.
+ * The ids must come from the assistant turn just before the user's "yes",
+ * so ids created in the current turn can never be used in that turn.
+ */
+export function orderGate(
+  messages: GateMessage[],
+  args: { confirmationId: string; secondConfirmationId?: string }
+): string | null {
+  const last = messages[messages.length - 1];
+  const prev = messages[messages.length - 2];
+  if (!last || last.role !== 'user' || typeof last.content !== 'string' || !isClearConfirmation(last.content)) {
+    return 'The latest user message is not a clear yes.';
   }
-  return /^(yes|yep|yeah|yup|confirm|confirmed|go ahead|place it|place the order|do it|sure|ok|okay|haan|ha|kar do|order it|proceed)\b/.test(
-    m
-  );
+  const calls = prev?.role === 'assistant' ? (prev.toolInvocations ?? []) : [];
+  const ok = args.secondConfirmationId
+    ? calls.some(
+        (c) =>
+          c.toolName === 'place_order' &&
+          c.args?.confirmationId === args.confirmationId &&
+          c.result?.details?.secondConfirmationId === args.secondConfirmationId
+      )
+    : calls.some((c) => c.toolName === 'preview_order' && c.result?.confirmationId === args.confirmationId);
+  return ok ? null : 'Show the order preview first and wait for the user to say yes.';
 }
 
 // --- Shared Zod schemas for API & MCP ---

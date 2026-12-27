@@ -4,11 +4,12 @@ import { groq } from '@ai-sdk/groq';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { z } from 'zod';
-import { isClearConfirmation } from '@twiggy/shared';
+import { orderGate } from '@twiggy/shared';
 
 export const maxDuration = 60;
 
 const MCP_SERVER_URL = process.env.MCP_SERVER_URL ?? 'http://localhost:4000/mcp';
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? MCP_SERVER_URL.replace(/\/mcp\/?$/, '');
 
 function getModel() {
   const provider = (process.env.LLM_PROVIDER ?? 'gemini').toLowerCase();
@@ -19,10 +20,25 @@ function getModel() {
   return google(process.env.GEMINI_MODEL ?? 'gemini-3.8-flash');
 }
 
+interface IncomingPart {
+  type?: string;
+  text?: string;
+  toolName?: string;
+  input?: Record<string, unknown>;
+  args?: Record<string, unknown>;
+  output?: Record<string, unknown>;
+  result?: Record<string, unknown>;
+}
+
 interface IncomingMessage {
   role: string;
   content?: unknown;
-  parts?: Array<{ type?: string; text?: string }>;
+  parts?: IncomingPart[];
+  toolInvocations?: Array<{
+    toolName: string;
+    args?: Record<string, unknown>;
+    result?: Record<string, unknown>;
+  }>;
 }
 
 function getMessageText(m: IncomingMessage | undefined): string {
@@ -43,6 +59,25 @@ function getMessageText(m: IncomingMessage | undefined): string {
   return '';
 }
 
+function toGateMessages(messages: IncomingMessage[]) {
+  return messages.map((m) => {
+    const toolInvocations =
+      m.toolInvocations ??
+      (m.parts ?? [])
+        .filter((p) => p.type?.startsWith('tool-') || p.type === 'dynamic-tool')
+        .map((p) => ({
+          toolName: p.toolName ?? (p.type ?? '').replace(/^tool-/, ''),
+          args: (p.input ?? p.args ?? {}) as Record<string, unknown>,
+          result: (p.output ?? p.result) as Record<string, unknown> | undefined,
+        }));
+    return {
+      role: m.role,
+      content: getMessageText(m),
+      toolInvocations,
+    };
+  });
+}
+
 function toModelMessages(messages: IncomingMessage[]) {
   return messages.map((m) => ({
     role: (m.role === 'assistant' || m.role === 'system' ? m.role : 'user') as
@@ -53,30 +88,19 @@ function toModelMessages(messages: IncomingMessage[]) {
   }));
 }
 
-function lastAssistantAskedOrderConfirmation(messages: IncomingMessage[]): boolean {
-  const latestUserIdx = [...messages].map((m) => m.role).lastIndexOf('user');
-  if (latestUserIdx <= 0) return false;
-  const prev = messages[latestUserIdx - 1];
-  if (!prev || prev.role !== 'assistant') return false;
-  const str = getMessageText(prev);
-  return /confirm\s+(this|the|your)\s+order|place\s+(this|the|your)\s+order|second\s+confirmation|confirmation\s*id|\bcfm2?_/i.test(
-    str
-  );
-}
-
-function countConsecutiveTrailingConfirmations(messages: IncomingMessage[]): number {
-  let count = 0;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const m = messages[i];
-    if (m.role === 'user') {
-      if (isClearConfirmation(getMessageText(m))) {
-        count++;
-      } else {
-        break;
-      }
-    }
+async function fetchUserProfile(token: string) {
+  try {
+    const res = await fetch(`${API_URL}/api/profile`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      user?: { diet?: string; allergens?: string[]; city?: string; budget?: number | null };
+    };
+    return data.user ?? null;
+  } catch {
+    return null;
   }
-  return count;
 }
 
 async function callMcpTool(token: string, name: string, args: Record<string, unknown>) {
@@ -122,15 +146,16 @@ export async function POST(req: Request) {
     });
   }
 
-  const latestUserMsg = [...messages].reverse().find((m) => m.role === 'user');
-  const latestUserText = getMessageText(latestUserMsg);
-
-  const canPlaceOrderNow =
-    isClearConfirmation(latestUserText) && lastAssistantAskedOrderConfirmation(messages);
-  const consecutiveYesCount = countConsecutiveTrailingConfirmations(messages);
-  let previewedThisTurn = false;
+  const profile = await fetchUserProfile(token);
+  const gateMessages = toGateMessages(messages);
 
   const systemPrompt = `You are Twiggy Genie, a careful, concise food-ordering assistant.
+Authenticated user profile:
+- Diet: ${profile?.diet ?? 'unknown'}
+- Allergens: ${profile?.allergens?.length ? profile.allergens.join(', ') : 'none'}
+- City: ${profile?.city ?? 'unknown'}
+- Budget: ${profile?.budget ? `Rs ${profile.budget}` : 'not set'}
+
 Rules:
 1. Always use the provided MCP tools to search restaurants, inspect menus, manage the cart, preview orders, place orders, track orders, and cancel orders.
 2. Ask ONE clarifying question ONLY when the request is genuinely ambiguous (e.g. "something nice" or "make it two" with an empty cart). Otherwise, act immediately.
@@ -148,13 +173,15 @@ Rules:
     tools: {
       search_restaurants: tool({
         description:
-          'Search restaurants by city, cuisine, query, open status, price band, or rating.',
+          'Search restaurants in the user city by cuisine, query, open status, vegOnly, price band, maxPrice, maxEtaMinutes, or rating.',
         inputSchema: z.object({
-          city: z.string().optional(),
           cuisine: z.string().optional(),
           query: z.string().optional(),
           openOnly: z.boolean().optional(),
+          vegOnly: z.boolean().optional(),
           maxPriceBand: z.number().int().min(1).max(4).optional(),
+          maxPrice: z.number().int().positive().optional(),
+          maxEtaMinutes: z.number().int().positive().optional(),
           minRating: z.number().min(0).max(5).optional(),
           limit: z.number().int().min(1).max(30).default(10),
         }),
@@ -187,13 +214,8 @@ Rules:
       }),
       preview_order: tool({
         description: 'Preview the order and get a single-use confirmationId.',
-        inputSchema: z.object({
-          requestSecondConfirm: z.boolean().optional(),
-        }),
-        execute: async (args) => {
-          previewedThisTurn = true;
-          return callMcpTool(token, 'preview_order', args);
-        },
+        inputSchema: z.object({}),
+        execute: async () => callMcpTool(token, 'preview_order', {}),
       }),
       place_order: tool({
         description: 'Place the order after the user clearly confirms the preview.',
@@ -202,25 +224,11 @@ Rules:
           secondConfirmationId: z.string().optional(),
         }),
         execute: async (args) => {
-          if (!canPlaceOrderNow) {
+          const reason = orderGate(gateMessages, args);
+          if (reason) {
             return {
               isError: true,
-              error:
-                'Blocked by confirmation gate: place_order may only run when the immediately preceding assistant message asked to confirm the order AND the user’s latest message is a clear yes (no questions, negations, modifications, or unrelated yes).',
-            };
-          }
-          if (args.secondConfirmationId && consecutiveYesCount < 2) {
-            return {
-              isError: true,
-              error:
-                'Blocked by high-value confirmation gate: orders above Rs 2000 require two separate user "yes" messages.',
-            };
-          }
-          if (previewedThisTurn) {
-            return {
-              isError: true,
-              error:
-                'Blocked by confirmation gate: cannot complete preview and place_order in the same user turn. Show the preview and wait for a new user confirmation.',
+              error: `Blocked by orderGate: ${reason}`,
             };
           }
           return callMcpTool(token, 'place_order', args);

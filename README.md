@@ -72,3 +72,9 @@ npm run eval
 Outputs `eval-results.json` with task success, constraint violations, average tool calls, latency, and estimated cost.
 
 > **Note**: Live eval results have not been fabricated because no `DATABASE_URL` or LLM API key was provided in this build environment. Run `npm run eval` once your `.env` is configured to populate real numbers here.
+
+## Safety notes and limits
+
+- Delivery is limited to the user's city. Unknown cities are rejected.
+- Above Rs 2000, the first `place_order` call returns a `secondConfirmationId`; a second call is needed.
+- The Genie web app requires a fresh "yes" for each step. An external MCP client cannot be forced to involve a human: the server can require the ids, not prove who approved.

@@ -149,15 +149,17 @@ describe.skipIf(!hasDb)('Twiggy Genie integration tests (Postgres)', () => {
 
   it('requires a second confirmation above Rs 2000', async () => {
     await addToCart(userA, expDishId, 1);
-    const first = await previewOrder(userA, false);
+    const first = await previewOrder(userA);
     expect(first.requiresSecondConfirm).toBe(true);
-    expect(first.secondConfirmId).toBeNull();
-    await expect(placeOrder(userA, first.confirmationId)).rejects.toThrow(/2000|second/i);
-
-    const second = await previewOrder(userA, true);
-    expect(second.secondConfirmId).toBeTruthy();
-    const order = await placeOrder(userA, second.confirmationId, second.secondConfirmId!);
+    const err = await placeOrder(userA, first.confirmationId).catch((e) => e);
+    expect(err.code).toBe('SECOND_CONFIRMATION_REQUIRED');
+    const order = await placeOrder(userA, first.confirmationId, err.details.secondConfirmationId);
     expect(order.total).toBe(2500);
+  });
+
+  it('rejects a restaurant in another city', async () => {
+    const mumbai = { ...userA, city: 'Mumbai' };
+    await expect(addToCart(mumbai, dishId, 1)).rejects.toThrow(/does not deliver/i);
   });
 
   it('cart is cleared after place_order', async () => {

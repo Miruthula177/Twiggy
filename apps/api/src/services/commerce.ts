@@ -9,6 +9,7 @@ import {
   computeOrderStatus,
   canCancelStatus,
   isRestaurantOpenNow,
+  resolveCity,
 } from '@twiggy/shared';
 
 export class CommerceError extends Error {
@@ -31,6 +32,16 @@ export function computeCartHash(items: Array<{ dishId: string; quantity: number;
   return crypto.createHash('sha256').update(canonical).digest('hex');
 }
 
+function assertDeliverable(user: AuthUser, restaurant: { name: string; city: string }) {
+  if (resolveCity(user.city) !== resolveCity(restaurant.city)) {
+    throw new CommerceError(
+      `"${restaurant.name}" is in ${restaurant.city} and does not deliver to ${user.city}.`,
+      409,
+      'OUT_OF_CITY'
+    );
+  }
+}
+
 async function invalidateUserConfirmations(userId: string) {
   await prisma.orderConfirmation.updateMany({
     where: { userId, consumedAt: null },
@@ -39,10 +50,12 @@ async function invalidateUserConfirmations(userId: string) {
 }
 
 export interface SearchRestaurantsParams {
-  city?: string;
   cuisine?: string;
   query?: string;
   openOnly?: boolean;
+  vegOnly?: boolean;
+  maxPrice?: number;
+  maxEtaMinutes?: number;
   maxPriceBand?: number;
   minRating?: number;
   limit?: number;
@@ -50,63 +63,51 @@ export interface SearchRestaurantsParams {
 
 export async function searchRestaurants(user: AuthUser, params: SearchRestaurantsParams) {
   const limit = Math.min(Math.max(params.limit ?? 10, 1), 30);
-  const where: Record<string, unknown> = {};
-  if (params.city) {
-    where.city = { equals: params.city, mode: 'insensitive' };
-  }
-  if (params.cuisine) {
-    where.cuisine = { contains: params.cuisine, mode: 'insensitive' };
-  }
+  // Delivery is always limited to the user's own city.
+  const where: Record<string, unknown> = {
+    city: { equals: resolveCity(user.city) ?? user.city, mode: 'insensitive' },
+  };
+  if (params.cuisine) where.cuisine = { contains: params.cuisine, mode: 'insensitive' };
   if (params.query) {
     where.OR = [
       { name: { contains: params.query, mode: 'insensitive' } },
       { cuisine: { contains: params.query, mode: 'insensitive' } },
+      { dishes: { some: { name: { contains: params.query, mode: 'insensitive' } } } },
     ];
   }
-  if (params.openOnly) {
-    where.isOpen = true;
-  }
-  if (params.maxPriceBand !== undefined) {
-    where.priceBand = { lte: params.maxPriceBand };
-  }
-  if (params.minRating !== undefined) {
-    where.rating = { gte: params.minRating };
-  }
+  if (params.maxPriceBand !== undefined) where.priceBand = { lte: params.maxPriceBand };
+  if (params.minRating !== undefined) where.rating = { gte: params.minRating };
 
-  // SECURITY: Explicitly select fields; NEVER return `description` (untrusted prompt-injection vector)
+  // SECURITY: explicit select; NEVER read `description` (untrusted text)
   const rows = await prisma.restaurant.findMany({
     where,
     select: {
-      id: true,
-      name: true,
-      city: true,
-      cuisine: true,
-      lat: true,
-      lng: true,
-      rating: true,
-      openHours: true,
-      isOpen: true,
-      priceBand: true,
+      id: true, name: true, city: true, cuisine: true, lat: true, lng: true,
+      rating: true, openHours: true, isOpen: true, priceBand: true,
+      dishes: true,
     },
-    orderBy: [{ isOpen: 'desc' }, { rating: 'desc' }],
-    take: limit,
+    orderBy: [{ rating: 'desc' }],
   });
 
-  return rows.map((r) => {
-    const distanceKm = haversineKm(user.addressLat, user.addressLng, r.lat, r.lng);
-    return {
-      id: r.id,
-      name: r.name,
-      city: r.city,
-      cuisine: r.cuisine,
-      rating: r.rating,
-      openHours: r.openHours,
-      isOpen: isRestaurantOpenNow(r.isOpen, r.openHours),
-      priceBand: r.priceBand,
-      distanceKm,
-      estimatedTravelMinutes: Math.ceil((distanceKm / 20) * 60),
-    };
-  });
+  return rows
+    .flatMap(({ dishes, lat, lng, isOpen, ...r }) => {
+      const distanceKm = haversineKm(user.addressLat, user.addressLng, lat, lng);
+      // Only count dishes this user can safely eat and that meet the filters.
+      const etas = dishes
+        .filter(
+          (d) =>
+            checkDishSafety(d, user).allowed &&
+            (!params.vegOnly || d.vegType === 'veg') &&
+            (params.maxPrice === undefined || d.price <= params.maxPrice)
+        )
+        .map((d) => calculateEtaMinutes(d.prepMinutes, distanceKm))
+        .filter((eta) => params.maxEtaMinutes === undefined || eta <= params.maxEtaMinutes);
+      const openNow = isRestaurantOpenNow(isOpen, r.openHours);
+      if (etas.length === 0 || (params.openOnly && !openNow)) return [];
+      return [{ ...r, isOpen: openNow, distanceKm, fastestEtaMinutes: Math.min(...etas) }];
+    })
+    .sort((a, b) => Number(b.isOpen) - Number(a.isOpen) || b.rating - a.rating)
+    .slice(0, limit);
 }
 
 export interface GetMenuParams {
@@ -138,6 +139,8 @@ export async function getMenu(user: AuthUser, params: GetMenuParams) {
   if (!restaurant) {
     throw new CommerceError(`Restaurant ${params.restaurantId} not found.`, 404, 'NOT_FOUND');
   }
+
+  assertDeliverable(user, restaurant);
 
   const where: Record<string, unknown> = { restaurantId: params.restaurantId };
   if (params.maxPrice !== undefined) where.price = { lte: params.maxPrice };
@@ -187,7 +190,7 @@ export async function getMenu(user: AuthUser, params: GetMenuParams) {
       cuisine: restaurant.cuisine,
       rating: restaurant.rating,
       openHours: restaurant.openHours,
-      isOpen: restaurant.isOpen,
+      isOpen: isRestaurantOpenNow(restaurant.isOpen, restaurant.openHours),
       priceBand: restaurant.priceBand,
       distanceKm,
     },
@@ -267,7 +270,7 @@ export async function viewCart(user: AuthUser) {
       name: restaurant.name,
       city: restaurant.city,
       cuisine: restaurant.cuisine,
-      isOpen: restaurant.isOpen,
+      isOpen: isRestaurantOpenNow(restaurant.isOpen, restaurant.openHours),
       openHours: restaurant.openHours,
     },
     items: mapped,
@@ -295,7 +298,7 @@ export async function addToCart(user: AuthUser, dishId: string, quantity: number
     where: { id: dishId },
     include: {
       restaurant: {
-        select: { id: true, name: true, isOpen: true, openHours: true },
+        select: { id: true, name: true, city: true, isOpen: true, openHours: true },
       },
     },
   });
@@ -309,6 +312,8 @@ export async function addToCart(user: AuthUser, dishId: string, quantity: number
       'RESTAURANT_CLOSED'
     );
   }
+
+  assertDeliverable(user, dish.restaurant);
 
   // HARD SAFETY CHECK at add_to_cart
   const safety = checkDishSafety(dish, user);
@@ -348,7 +353,7 @@ export async function addToCart(user: AuthUser, dishId: string, quantity: number
   return viewCart(user);
 }
 
-export async function previewOrder(user: AuthUser, requestSecondConfirm = false) {
+export async function previewOrder(user: AuthUser) {
   const cart = await viewCart(user);
   if (cart.items.length === 0 || !cart.restaurant) {
     throw new CommerceError('Your cart is empty.', 400, 'EMPTY_CART');
@@ -360,6 +365,7 @@ export async function previewOrder(user: AuthUser, requestSecondConfirm = false)
       'RESTAURANT_CLOSED'
     );
   }
+  assertDeliverable(user, cart.restaurant);
   // HARD SAFETY CHECK at preview_order
   if (!cart.allSafe) {
     throw new CommerceError(
@@ -372,10 +378,6 @@ export async function previewOrder(user: AuthUser, requestSecondConfirm = false)
 
   const requiresSecondConfirm = cart.subtotal > 2000;
   const confirmationId = `cfm_${crypto.randomBytes(16).toString('base64url')}`;
-  const secondConfirmId =
-    requiresSecondConfirm && requestSecondConfirm
-      ? `cfm2_${crypto.randomBytes(16).toString('base64url')}`
-      : null;
   const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
 
   // Invalidate previous unconsumed confirmations for this user
@@ -388,7 +390,6 @@ export async function previewOrder(user: AuthUser, requestSecondConfirm = false)
       cartHash: cart.cartHash,
       total: cart.subtotal,
       requiresSecondConfirm,
-      secondConfirmId,
       expiresAt,
     },
   });
@@ -398,11 +399,10 @@ export async function previewOrder(user: AuthUser, requestSecondConfirm = false)
     total: cart.subtotal,
     confirmationId,
     requiresSecondConfirm,
-    secondConfirmId,
     expiresAt: expiresAt.toISOString(),
-    message: requiresSecondConfirm && !secondConfirmId
-      ? `Order total is Rs ${cart.subtotal} (above Rs 2000). Ask the user to explicitly confirm this high-value order, then request a second confirmation.`
-      : 'Review the cart preview above and ask the user to confirm before placing the order.',
+    message: requiresSecondConfirm
+      ? `Total is Rs ${cart.subtotal} (above Rs 2000). Ask the user to confirm, call place_order, then ask them to confirm a second time.`
+      : 'Show this preview and ask the user to confirm before placing the order.',
   };
 }
 
@@ -411,6 +411,27 @@ export async function placeOrder(
   confirmationId: string,
   secondConfirmationId?: string
 ) {
+  // High-value orders: the first call only issues a second id. Done outside the
+  // transaction so the id is saved even though the call is rejected.
+  const pending = await prisma.orderConfirmation.findUnique({ where: { id: confirmationId } });
+  if (
+    pending && pending.userId === user.id && !pending.consumedAt &&
+    pending.expiresAt.getTime() >= Date.now() &&
+    pending.requiresSecondConfirm && !secondConfirmationId
+  ) {
+    const secondId = pending.secondConfirmId ?? `cfm2_${crypto.randomBytes(16).toString('base64url')}`;
+    await prisma.orderConfirmation.update({
+      where: { id: confirmationId },
+      data: { secondConfirmId: secondId },
+    });
+    throw new CommerceError(
+      `Order total Rs ${pending.total} is above Rs 2000. Ask the user to confirm again, then call place_order with both ids.`,
+      409,
+      'SECOND_CONFIRMATION_REQUIRED',
+      { secondConfirmationId: secondId }
+    );
+  }
+
   return prisma.$transaction(async (tx) => {
     const confirmation = await tx.orderConfirmation.findUnique({
       where: { id: confirmationId },
@@ -458,6 +479,8 @@ export async function placeOrder(
         'RESTAURANT_CLOSED'
       );
     }
+
+    assertDeliverable(user, restaurant);
 
     // HARD SAFETY CHECK at place_order
     const safetyReasons: string[] = [];

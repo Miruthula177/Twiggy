@@ -9,6 +9,8 @@ import {
   isClearConfirmation,
   isRestaurantOpenNow,
   GetMenuInputSchema,
+  orderGate,
+  resolveCity,
 } from './index.js';
 
 describe('allergen normalization', () => {
@@ -172,5 +174,25 @@ describe('egg allergen fallback & spice_level 0', () => {
     const parsed = GetMenuInputSchema.parse({ restaurantId: 'R001', minSpice: 0, maxSpice: 0 });
     expect(parsed.minSpice).toBe(0);
     expect(parsed.maxSpice).toBe(0);
+  });
+});
+
+describe('orderGate and cities', () => {
+  const preview = { role: 'assistant', toolInvocations: [{ toolName: 'preview_order', result: { confirmationId: 'c1' } }] };
+  const yes = { role: 'user', content: 'yes' };
+  it('allows only a yes right after the matching preview', () => {
+    expect(orderGate([preview, yes], { confirmationId: 'c1' })).toBeNull();
+    expect(orderGate([yes], { confirmationId: 'c1' })).not.toBeNull();
+    expect(orderGate([preview, yes], { confirmationId: 'other' })).not.toBeNull();
+    expect(orderGate([preview, { role: 'user', content: 'ok show me something else' }], { confirmationId: 'c1' })).not.toBeNull();
+    expect(orderGate([preview, yes], { confirmationId: 'c1', secondConfirmationId: 'x' })).not.toBeNull();
+  });
+  it('allows the second id only in the turn after it was issued', () => {
+    const asked = { role: 'assistant', toolInvocations: [{ toolName: 'place_order', args: { confirmationId: 'c1' }, result: { details: { secondConfirmationId: 's1' } } }] };
+    expect(orderGate([preview, yes, asked, yes], { confirmationId: 'c1', secondConfirmationId: 's1' })).toBeNull();
+  });
+  it('resolves aliases and rejects unknown cities', () => {
+    expect(resolveCity('Bangalore')).toBe('Bengaluru');
+    expect(resolveCity('Karur')).toBeNull();
   });
 });

@@ -6,6 +6,7 @@ import {
   DietSchema,
   EvalTokenInputSchema,
   getCityCentre,
+  resolveCity,
   normalizeAllergens,
 } from '@twiggy/shared';
 import { prisma } from './lib/prisma.js';
@@ -54,7 +55,13 @@ const evalTokenLimiter = rateLimit({
 app.post('/api/eval/token', evalTokenLimiter, async (req, res, next) => {
   try {
     const parsed = EvalTokenInputSchema.parse(req.body ?? {});
-    const centre = getCityCentre(parsed.city);
+    const city = resolveCity(parsed.city);
+    if (!city) {
+      res.status(400).json({ error: `Twiggy does not serve ${parsed.city}.` });
+      return;
+    }
+    parsed.city = city;
+    const centre = getCityCentre(city);
     const { raw, hash } = generateApiToken();
     const email = `eval_${Date.now()}_${Math.random().toString(36).slice(2, 10)}@twiggy.local`;
 
@@ -104,7 +111,13 @@ app.post('/api/auth/signup', async (req, res, next) => {
       res.status(409).json({ error: 'Email already registered.' });
       return;
     }
-    const centre = getCityCentre(parsed.city);
+    const city = resolveCity(parsed.city);
+    if (!city) {
+      res.status(400).json({ error: `Twiggy does not serve ${parsed.city}.` });
+      return;
+    }
+    parsed.city = city;
+    const centre = getCityCentre(city);
     const { raw, hash } = generateApiToken();
     const user = await prisma.user.create({
       data: {
@@ -188,6 +201,14 @@ app.patch('/api/profile', requireAuth, async (req, res, next) => {
   try {
     const parsed = UpdateProfileSchema.parse(req.body ?? {});
     const data: Record<string, unknown> = {};
+    if (parsed.city !== undefined) {
+      const city = resolveCity(parsed.city);
+      if (!city) {
+        res.status(400).json({ error: `Twiggy does not serve ${parsed.city}.` });
+        return;
+      }
+      parsed.city = city;
+    }
     if (parsed.name !== undefined) data.name = parsed.name;
     if (parsed.diet !== undefined) data.diet = parsed.diet;
     if (parsed.allergens !== undefined) data.allergens = normalizeAllergens(parsed.allergens);
@@ -242,7 +263,9 @@ app.patch('/api/profile', requireAuth, async (req, res, next) => {
 app.get('/api/restaurants', requireAuth, async (req, res, next) => {
   try {
     const restaurants = await searchRestaurants(req.user!, {
-      city: typeof req.query.city === 'string' ? req.query.city : undefined,
+      vegOnly: req.query.vegOnly === 'true',
+      maxPrice: req.query.maxPrice ? Number(req.query.maxPrice) : undefined,
+      maxEtaMinutes: req.query.maxEtaMinutes ? Number(req.query.maxEtaMinutes) : undefined,
       cuisine: typeof req.query.cuisine === 'string' ? req.query.cuisine : undefined,
       query: typeof req.query.query === 'string' ? req.query.query : undefined,
       openOnly: req.query.openOnly === 'true',
@@ -293,8 +316,7 @@ app.post('/api/cart/items', requireAuth, async (req, res, next) => {
 
 app.post('/api/orders/preview', requireAuth, async (req, res, next) => {
   try {
-    const requestSecondConfirm = Boolean(req.body?.requestSecondConfirm);
-    res.json(await previewOrder(req.user!, requestSecondConfirm));
+    res.json(await previewOrder(req.user!));
   } catch (err) {
     next(err);
   }
