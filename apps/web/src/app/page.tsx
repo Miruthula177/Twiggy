@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { useChat } from 'ai/react';
+import { useChat } from '@ai-sdk/react';
+import { DefaultChatTransport } from 'ai';
 import { Send, ShoppingBag, Wrench, ShieldCheck, RefreshCw, Sparkles, User } from 'lucide-react';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
@@ -36,13 +37,23 @@ export default function HomePage() {
   const [name, setName] = useState('');
   const [budget, setBudget] = useState('');
 
-  const { messages, input, handleInputChange, handleSubmit, isLoading, setInput } = useChat({
-    api: '/api/chat',
-    body: { token },
+  const [input, setInput] = useState('');
+
+  const { messages, sendMessage, status } = useChat({
+    transport: new DefaultChatTransport({ api: '/api/chat' }),
     onFinish: () => {
       if (token) refreshCart(token);
     },
   });
+
+  const isLoading = status === 'submitted' || status === 'streaming';
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!token || isLoading || !input.trim()) return;
+    sendMessage({ text: input }, { body: { token } });
+    setInput('');
+  }
 
   const refreshCart = useCallback(async (tok: string) => {
     try {
@@ -153,7 +164,24 @@ export default function HomePage() {
   }
 
   const toolInvocations = messages.flatMap((m) =>
-    (m.toolInvocations ?? []).map((t) => ({ ...t, messageId: m.id }))
+    (m.parts ?? [])
+      .filter((p) => p.type.startsWith('tool-') || p.type === 'dynamic-tool')
+      .map((p, idx) => {
+        const part = p as {
+          type: string;
+          toolCallId?: string;
+          toolName?: string;
+          state?: string;
+          input?: unknown;
+        };
+        return {
+          toolCallId: part.toolCallId ?? `${m.id}-${idx}`,
+          toolName: part.toolName ?? part.type.replace(/^tool-/, ''),
+          state: part.state ?? 'done',
+          args: part.input,
+          messageId: m.id,
+        };
+      })
   );
 
   return (
@@ -347,7 +375,10 @@ export default function HomePage() {
                   color: '#fff',
                 }}
               >
-                {m.content}
+                {(m.parts ?? [])
+                  .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
+                  .map((p) => p.text)
+                  .join('')}
               </div>
             ))}
           </div>
@@ -363,7 +394,7 @@ export default function HomePage() {
           >
             <input
               value={input}
-              onChange={handleInputChange}
+              onChange={(e) => setInput(e.target.value)}
               placeholder={token ? 'Ask Genie to find food, edit cart, or preview...' : 'Get or paste a token first'}
               disabled={!token || isLoading}
               style={{ flex: 1 }}
