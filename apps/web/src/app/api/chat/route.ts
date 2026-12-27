@@ -17,7 +17,7 @@ function getModel() {
     return groq(process.env.GROQ_MODEL ?? 'llama-3.3-70b-versatile');
   }
   // @ai-sdk/google v4 preserves Gemini thought_signature on multi-step tool calls
-  return google(process.env.GEMINI_MODEL ?? 'gemini-3.8-flash');
+  return google(process.env.GEMINI_MODEL ?? 'gemini-3.5-flash-lite');
 }
 
 interface IncomingPart {

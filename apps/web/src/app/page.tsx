@@ -41,7 +41,7 @@ export default function HomePage() {
 
   const [input, setInput] = useState('');
 
-  const { messages, sendMessage, status } = useChat({
+  const { messages, sendMessage, status, error } = useChat({
     transport: new DefaultChatTransport({ api: '/api/chat' }),
     onFinish: () => {
       if (token) refreshCart(token);
@@ -389,6 +389,25 @@ export default function HomePage() {
                   .join('')}
               </div>
             ))}
+            {error && (
+              <div
+                style={{
+                  alignSelf: 'flex-start',
+                  maxWidth: '85%',
+                  padding: '10px 13px',
+                  borderRadius: 12,
+                  fontSize: 13,
+                  background: 'rgba(239, 68, 68, 0.14)',
+                  border: '1px solid rgba(239, 68, 68, 0.4)',
+                  color: 'var(--danger)',
+                }}
+              >
+                Chat error: {error.message}
+              </div>
+            )}
+            {isLoading && (
+              <div style={{ color: 'var(--muted)', fontSize: 12 }}>Genie is thinking...</div>
+            )}
           </div>
 
           <form
