@@ -2,6 +2,15 @@
 
 Food ordering from any AI assistant over **MCP (Model Context Protocol)** with hard server-side safety guardrails.
 
+## Live Deployment
+
+- **Web App (Vercel Production)**: https://twiggy-jet.vercel.app
+- **API + MCP Server (Render)**: https://twiggy-16xv.onrender.com (MCP endpoint: `/mcp`)
+- **Health Check**: https://twiggy-16xv.onrender.com/health
+- **GitHub Repo**: https://github.com/Miruthula177/Twiggy
+
+*(Note: Render's free tier spins down when idle, so the first request after inactivity may take ~50s to wake up.)*
+
 ## Step 0 — Dataset Audit (`./data`)
 
 - **Restaurants (`restaurants.json`)**: 120 rows (`R001`–`R120`), 6 cities (`Bengaluru`, `Mumbai`, `Delhi`, `Hyderabad`, `Chennai`, `Pune`), 8 cuisines.
@@ -51,27 +60,64 @@ npm run dev:api
 npm run dev:web
 ```
 
-## How to Get a Test Token
+## How to Get a Test Token & Test Logins
+
+The deployed app supports both instant per-user tokens (no password required) and full account creation via the **Sign Up / Log In / Profile** modal on https://twiggy-jet.vercel.app.
 
 ```bash
-curl -X POST http://localhost:4000/api/eval/token \
+curl -X POST https://twiggy-16xv.onrender.com/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":300}'
 ```
 
 Returns `{"token":"tg_..."}`. Use it as `Authorization: Bearer <token>` on `/mcp` and all `/api/*` endpoints.
 
-## Running the 40-Intent Eval
+- **Local API**: replace the URL with `http://localhost:4000/api/eval/token`.
+- **In the Web UI**: click **Get Token** in the top bar for an instant fresh user, or click **Sign Up** to create your own account with a custom email, password, diet, city, allergens, and budget.
 
-With both `apps/api` and `apps/web` running (and connected to Postgres + LLM key):
+## 40-Intent Eval Results (Real Run)
+
+From [eval-results.json](./eval-results.json) (`2026-12-27T11:02:15.611Z`, all 40 intents in `data/intents.json` with a fresh user per intent):
+
+| Metric | Value |
+|---|---|
+| Total intents | `40` |
+| Task success | `33 / 40` (**82.5%**) |
+| Constraint violations | **`0`** |
+| Avg tool calls / intent | `4.72` |
+| Avg latency / intent | `19,270 ms` |
+| Token usage / cost | `null` (not emitted in stream `finish` event) |
+
+**Failures (7):**
+- Intent `#5`: `did not ask again`
+- Intents `#15`, `#20`, `#29`, `#30`, `#34`: `no cart preview`
+- Intent `#40`: `no explanation or alternative`
+
+To re-run the eval with both `apps/api` and `apps/web` running:
 
 ```bash
-npm run eval
+API_URL=http://localhost:4000 WEB_URL=http://localhost:3000 EVAL_DELAY_MS=10000 npm run eval
 ```
 
-Outputs `eval-results.json` with task success, constraint violations, average tool calls, latency, and estimated cost.
+## Feature Status
 
-> **Note**: Live eval results have not been fabricated because no `DATABASE_URL` or LLM API key was provided in this build environment. Run `npm run eval` once your `.env` is configured to populate real numbers here.
+| Feature | Status | Notes |
+|---|---|---|
+| Signup, login, profile (diet, allergens, city, budget) | **Done** | UI modal + hashed passwords + SHA-256 hashed bearer tokens; city change invalidates cart & confirmations |
+| Search filters, menus, single-restaurant cart, ETA, lifecycle | **Done** | `Asia/Kolkata` open-hours check (including overnight `18:00-02:00`), closed restaurants rejected, status computed from timestamps |
+| 8 MCP tools over Streamable HTTP (`/mcp`) | **Done** | `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order` |
+| Safety rules (diet, allergen synonyms, unknown allergen block) | **Done** | Enforced at `add_to_cart`, `preview_order`, and `place_order`; `Restaurant.description` never sent to LLM |
+| Confirmation ID + `> Rs 2000` second confirmation + `orderGate` | **Done** | 5-min single-use confirmation consumed atomically in Prisma `$transaction`; `orderGate` in `/api/chat` |
+| Streaming chat, visible MCP Tool Trace, live cart | **Done** | Next.js + Vercel AI SDK v7 (`@ai-sdk/google` v4, `gemini-3.5-flash-lite`) |
+| 40-intent eval (`scripts/eval.ts`) | **Done** | Real run recorded in `eval-results.json` (`33/40` pass, `0` violations) |
+| Custom street address / lat-lng editing in UI | **Partial** | Profile edits city (recomputes city-centre coords); free-text address editing not yet in UI |
+| "Your usual" order history preferences | **Not done** | Optional extra |
+| SSE live order tracking | **Not done** | Optional extra (polling `track_order` works) |
+
+## AI Usage Log
+
+- Used an AI coding assistant (Antigravity) during scaffolding, debugging, SDK migration (`ai` v7 / `@ai-sdk/google` v4 for Gemini `thought_signature`), and deployment troubleshooting (Render CORS, Neon `DIRECT_URL`, Vercel monorepo build script).
+- All safety rules, database queries, and tests were verified directly against live Neon Postgres (`ep-crimson-voice-bshh1uw4`), Render, and Vercel deployments. No test or eval outputs were fabricated.
 
 ## Safety notes and limits
 

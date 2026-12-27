@@ -19,7 +19,27 @@ flowchart LR
    - Any `add_to_cart` mutation invalidates all unconsumed confirmations for that user.
    - Orders above **Rs 2000** set `requiresSecondConfirm = true` and require a separate `secondConfirmationId`.
    - `place_order` consumes the confirmation atomically inside a Prisma `$transaction`.
-5. **Agent-Layer Gate**: The Next.js `/api/chat` route checks `isClearConfirmation(latestUserMessage) && messageHadPreview(messages)` before allowing `place_order` to invoke the MCP server.
+5. **Agent-Layer Gate**: The Next.js `/api/chat` route calls `orderGate()` from `@twiggy/shared` before allowing `place_order` to invoke the MCP server. It requires the latest user message to be an unambiguous `"yes"` (rejecting questions, negations, and modifications) and the confirmation id to come from a prior assistant turn.
+
+## Data Model (Prisma / Postgres)
+
+| Model | Purpose | Key Fields |
+|---|---|---|
+| `User` | Authenticated user & dietary profile | `id`, `email`, `passwordHash`, `diet`, `allergens[]`, `city`, `budget`, `addressLat`, `addressLng` |
+| `ApiToken` | Per-user bearer tokens (stored hashed) | `id`, `userId`, `tokenHash` (SHA-256), `label`, `lastUsed` |
+| `Restaurant` | 120 seeded restaurants (`R001`–`R120`) | `id`, `name`, `city`, `cuisine`, `description` *(never sent to LLM)*, `lat`, `lng`, `rating`, `openHours`, `isOpen`, `priceBand` |
+| `Dish` | 3,000 seeded dishes (`D0001`–`D3000`) | `id`, `restaurantId`, `name`, `vegType`, `jainFriendly`, `spiceLevel` (`0–5`), `allergens[]`, `allergensKnown`, `price`, `prepMinutes`, `rating` |
+| `CartItem` | Single-restaurant cart scoped to `userId` | `userId`, `dishId`, `quantity` (unique on `[userId, dishId]`) |
+| `OrderConfirmation` | Single-use 5-min confirmation token | `id`, `userId`, `cartHash`, `total`, `requiresSecondConfirm`, `secondConfirmId`, `expiresAt`, `consumedAt` |
+| `Order` / `OrderItem` | Placed orders with lifecycle timestamps | `status`, `cancelledAt`, `placedAt`, `acceptedAt`, `preparingAt`, `outAt`, `deliveredAt`, `etaMinutes`, `distanceKm`, `total` |
+
+## Trade-offs
+
+- **Stateless MCP per request**: Each `/mcp` call instantiates a fresh `McpServer` + `StreamableHTTPServerTransport` bound to `req.user`. This eliminates cross-user state leaks and works cleanly on stateless hosting, at a small per-request object allocation cost.
+- **Timestamp-based status simulator**: Order statuses (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`) are computed from stored timestamps rather than a background cron worker. This keeps the API simple and serverless-friendly with zero queue infrastructure.
+- **Pooled + Direct Neon URLs**: `DATABASE_URL` uses Neon's pooled connection for runtime traffic while `DIRECT_URL` is used for Prisma CLI schema pushes/migrations.
+- **Render free tier cold starts**: Free hosting spins down after inactivity (~50s wake-up on the first request), trading instant startup for zero hosting cost.
+- **`gemini-3.5-flash-lite` default**: Chosen over `gemini-3.8-flash` (20 req/day free tier) for reliable latency and quota during live demos and eval runs; overridable via `GEMINI_MODEL`.
 
 ## Order Lifecycle & ETA
 
