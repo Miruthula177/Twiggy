@@ -15,7 +15,7 @@ function getModel() {
   if (provider === 'groq' && process.env.GROQ_API_KEY) {
     return groq(process.env.GROQ_MODEL ?? 'llama-3.3-70b-versatile');
   }
-  return google(process.env.GEMINI_MODEL ?? 'gemini-3.8-flash');
+  return google(process.env.GEMINI_MODEL ?? 'gemini-2.5-flash');
 }
 
 function lastAssistantAskedOrderConfirmation(
