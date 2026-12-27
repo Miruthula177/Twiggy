@@ -45,9 +45,44 @@ async function chat(token: string, messages: unknown[]): Promise<Turn> {
     const turn: Turn = { text: '', calls: [], inTok: 0, outTok: 0 };
     let error = res.ok ? '' : `HTTP ${res.status} ${body.slice(0, 150)}`;
     for (const line of body.split(/\r?\n/)) {
-      const tag = line.slice(0, line.indexOf(':'));
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+
+      // AI SDK v7 UI message stream (SSE: "data: {...}")
+      if (trimmed.startsWith('data:')) {
+        const payload = trimmed.slice(5).trim();
+        if (!payload || payload === '[DONE]') continue;
+        try {
+          const ev = JSON.parse(payload);
+          if (ev.type === 'text-delta') {
+            turn.text += ev.delta ?? ev.textDelta ?? '';
+          } else if (ev.type === 'error') {
+            error = String(ev.errorText ?? ev.error ?? 'Stream error');
+          } else if (ev.type === 'tool-input-available') {
+            turn.calls.push({
+              toolCallId: ev.toolCallId,
+              toolName: ev.toolName,
+              args: ev.input,
+            });
+          } else if (ev.type === 'tool-output-available') {
+            const call = turn.calls.find((c) => c.toolCallId === ev.toolCallId);
+            if (call) call.result = ev.output;
+          } else if (ev.type === 'finish' && ev.messageMetadata?.usage) {
+            turn.inTok += ev.messageMetadata.usage.inputTokens ?? ev.messageMetadata.usage.promptTokens ?? 0;
+            turn.outTok += ev.messageMetadata.usage.outputTokens ?? ev.messageMetadata.usage.completionTokens ?? 0;
+          }
+        } catch {
+          // ignore non-JSON SSE lines
+        }
+        continue;
+      }
+
+      // Legacy AI SDK v4 data stream fallback
+      const colonIdx = trimmed.indexOf(':');
+      if (colonIdx <= 0) continue;
+      const tag = trimmed.slice(0, colonIdx);
       if (!['0', '3', '9', 'a', 'd'].includes(tag)) continue;
-      const v = JSON.parse(line.slice(tag.length + 1));
+      const v = JSON.parse(trimmed.slice(tag.length + 1));
       if (tag === '0') turn.text += v;
       if (tag === '3') error = String(v);
       if (tag === '9') turn.calls.push(v);
