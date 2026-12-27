@@ -93,6 +93,8 @@ From [eval-results.json](./eval-results.json) (`2026-12-27T11:02:15.611Z`, all 4
 - Intents `#15`, `#20`, `#29`, `#30`, `#34`: `no cart preview`
 - Intent `#40`: `no explanation or alternative`
 
+> **Note**: Commit `8346ab6` raised `stepCountIs` from `8` to `15`, added `messageMetadata.usage` for token/cost tracking, and tightened the preview/confirm prompt. A full 40-intent rerun has **not** been completed yet (a partial run hit Gemini per-minute rate limits after `#12`; `#5` passed in that partial run). The `33/40` table above remains the last complete run.
+
 To re-run the eval with both `apps/api` and `apps/web` running:
 
 ```bash

@@ -284,5 +284,12 @@ Rules:
       }
       return undefined;
     },
+    onError: (err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/429|rate\s*limit|quota|resource_exhausted/i.test(msg)) {
+        return 'Rate limit reached, try again later.';
+      }
+      return 'An error occurred. Please try again.';
+    },
   });
 }
