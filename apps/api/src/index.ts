@@ -30,6 +30,7 @@ import {
 import { handleMcpRequest } from './mcp/server.js';
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(
   cors({
     origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : true,
