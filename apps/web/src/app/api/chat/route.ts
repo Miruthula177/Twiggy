@@ -14,7 +14,7 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL ?? MCP_SERVER_URL.replace(/\/mcp
 function getModel() {
   const provider = (process.env.LLM_PROVIDER ?? 'gemini').toLowerCase();
   if (provider === 'groq' && process.env.GROQ_API_KEY) {
-    return groq(process.env.GROQ_MODEL ?? 'llama-3.3-70b-versatile');
+    return groq(process.env.GROQ_MODEL ?? 'openai/gpt-oss-120b');
   }
   // @ai-sdk/google v4 preserves Gemini thought_signature on multi-step tool calls
   return google(process.env.GEMINI_MODEL ?? 'gemini-3.5-flash-lite');
